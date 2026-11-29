@@ -108,9 +108,12 @@ u = zeros(1, num_itr+1);
 %--------------------------------------------------------------------------
 %--------------------------------------------------------------------------
 %-------------------------------------------------------------------------- 
+A = [1, dt; 0, 1];
+B = [dt^2/2; dt];
+C = [1, 0];
 
 %% Initial condition
-x_real(:,1) = [parm_RW.p_0, parm_RW.v_0];
+x_real(:,1) = [parm_RW.p_0; parm_RW.v_0];
 
 %% Real-world state and sensor simulation 
 i=2;
@@ -124,6 +127,9 @@ while i<= num_itr+1
 %--------------------------------------------------------------------------
 %--------------------------------------------------------------------------
 %-------------------------------------------------------------------------- 
+    x_real(:,i) = A * x_real(:,i-1) + B * parm_RW.u_cmd;
+    z(:,i) = C * x_real(:,i) + parm_RW.sigma_range * randn;
+    u(:,i) = parm_RW.u_cmd + parm_RW.sigma_acc * randn;
     i=i+1;
 end
  
@@ -166,13 +172,13 @@ function [mu_bar_arr, cov_bar_arr, mu_arr, cov_arr, inn_arr, k_arr, s_arr] = mod
 %      [1:num_itr+1], innovation covariance
 %-------------------------------------------------------------------------- 
  
-mu_bar_arr  = zeros(2, num_itr+1); 
-mu_arr      = zeros(2, num_itr+1); 
+mu_bar_arr = zeros(2, num_itr+1); 
+mu_arr = zeros(2, num_itr+1); 
 cov_bar_arr = zeros(2, 2, num_itr+1); 
-cov_arr     = zeros(2, 2, num_itr+1); 
-inn_arr     =  zeros(1, num_itr+1);  
-k_arr       =  zeros(2, num_itr+1); 
-s_arr       =  zeros(1, num_itr+1); 
+cov_arr = zeros(2, 2, num_itr+1); 
+inn_arr = zeros(1, num_itr+1);  
+k_arr = zeros(2, num_itr+1); 
+s_arr = zeros(1, num_itr+1); 
 
 %% KF state model and observation model 
 
@@ -185,6 +191,11 @@ s_arr       =  zeros(1, num_itr+1);
 %--------------------------------------------------------------------------
 %--------------------------------------------------------------------------
 %--------------------------------------------------------------------------  
+A = [1, dt; 0, 1];
+B = [dt^2/2; dt];
+R = B * (parm_OB.sigma_acc^2) * B';
+C = [1, 0];
+Q = parm_OB.sigma_range^2;
 
 %% Initial estimate and error covariance
 mu_arr(:,1) = parm_OB.mu_0; 
@@ -205,6 +216,14 @@ while i<= num_itr+1
 %--------------------------------------------------------------------------
 %--------------------------------------------------------------------------
 %-------------------------------------------------------------------------- 
+    [mu_bar, cov_bar, inn, mu, cov, k, s] = KF(mu_arr(:,i-1), cov_arr(:,:,i-1), u_arr(:,i), z_arr(:,i), A, B, R, C, Q);
+    mu_bar_arr(:,i) = mu_bar;
+    cov_bar_arr(:,:,i) = cov_bar;
+    inn_arr(:,i) = inn;
+    mu_arr(:,i) = mu;
+    cov_arr(:,:,i) = cov;
+    k_arr(:,i) = k;
+    s_arr(:,i) = s;
      
     i=i+1;
 end
@@ -256,13 +275,13 @@ function [mu_bar, cov_bar,  inn, mu, cov, k, s] = KF(mu_0, cov_0, u, z, A, B, R,
 %-------------------------------------------------------------------------- 
     n = size(mu_0, 1); 
     l = size(z, 1);
-    mu_bar   = zeros(n, 1); 
-    mu       = zeros(n, 1); 
-    cov_bar  = zeros(n, n); 
-    cov      = zeros(n, n); 
-    inn      = zeros(l, 1); 
-    k        = zeros(n, l); 
-    s        = zeros(l, l); 
+    mu_bar = zeros(n, 1); 
+    mu = zeros(n, 1); 
+    cov_bar = zeros(n, n); 
+    cov = zeros(n, n); 
+    inn = zeros(l, 1); 
+    k = zeros(n, l); 
+    s = zeros(l, l); 
 
 
     % PROPOGATION / PREDICTION
@@ -275,6 +294,8 @@ function [mu_bar, cov_bar,  inn, mu, cov, k, s] = KF(mu_0, cov_0, u, z, A, B, R,
 %--------------------------------------------------------------------------
 %--------------------------------------------------------------------------
 %-------------------------------------------------------------------------- 
+    mu_bar = A * mu_0 + B * u;
+    cov_bar = A * cov_0 * A' + R;
 
     
     % MEASUREMENT UPDATE
@@ -289,6 +310,11 @@ function [mu_bar, cov_bar,  inn, mu, cov, k, s] = KF(mu_0, cov_0, u, z, A, B, R,
 %--------------------------------------------------------------------------
 %--------------------------------------------------------------------------
 %-------------------------------------------------------------------------- 
+    s = C * cov_bar * C' + Q;
+    k = cov_bar * C' / s;
+    inn = z - C * mu_bar;
+    mu = mu_bar + k * inn;
+    cov = (eye(n) - k * C) * cov_bar;
 
 end 
 

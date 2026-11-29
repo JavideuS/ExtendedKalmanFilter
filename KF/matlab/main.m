@@ -39,7 +39,7 @@ parm_RW.sigma_range = 1; % [m]: standard deviation of range measurement noise
 %% Parameters for OnBoard simulation module 
 parm_OB.sigma_acc   = 1; % [m/s^2]: standard deviation of acceleration noise
 parm_OB.sigma_range = 1; % [m]: standard deviation of range measurement noise
-parm_OB.mu_0        = [50;50]; % [m; m/s]: initial state estimate 
+parm_OB.mu_0        = [20;20]; % [m; m/s]: initial state estimate 
 parm_OB.cov_0       = [10 0; 0 10]; %[m^2 m^2/s; m^2/s m^2/s^2]: initial covariance matrix 
 
 %% Call KF
