@@ -1,0 +1,6 @@
+# MATLAB data files (regenerate with KF/matlab/run_all_cases.m)
+*.mat
+
+# Course material from the professor: keep local, don't publish
+*_GIRS_*.pdf
+*.zip
