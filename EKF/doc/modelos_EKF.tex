@@ -1,0 +1,135 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noshorthands]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{pdfpages}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\vect}[1]{\boldsymbol{#1}}
+
+\title{Filtro de Kalman Extendido:\\ seguimiento de una aeronave con radar terrestre}
+\author{Grupo 3: Javier Gonzalez, Jose Luis Laria}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\noindent Estado y medida:
+\[
+    \vect{x} = \begin{bmatrix} x & v & y \end{bmatrix}^T \quad (n = 3), \qquad
+    \vect{z} = \begin{bmatrix} r & \gamma \end{bmatrix}^T \quad (l = 2),
+\]
+sin variables de control. $\Delta t = 0.1\,\mathrm{s}$. El desarrollo completo a mano
+se incluye en el Apéndice~\ref{app:notas}.
+
+%--------------------------------------------------------------------------
+\section{Simulación del mundo real (\texttt{mod\_RW})}
+
+\paragraph{Modelo de transición.} Velocidad y altitud constantes (sin aceleración):
+\[
+    \vect{x}_k = \vect{g}(\vect{x}_{k-1}) + \vect{\epsilon}_k = \vect{g}(\vect{x}_{k-1}) + \vect{L}\vect{\eta}_k,
+    \qquad
+    \begin{bmatrix} x_k \\ v_k \\ y_k \end{bmatrix} =
+    \begin{bmatrix} x_{k-1} + v_{k-1}\Delta t \\ v_{k-1} \\ y_{k-1} \end{bmatrix}
+    +
+    \begin{bmatrix} 0 & \Delta t & 0 \\ 0 & 1 & 0 \\ 0 & 0 & 1 \end{bmatrix}
+    \begin{bmatrix} 0 \\ \eta_{v,k} \\ \eta_{y,k} \end{bmatrix},
+\]
+con $\eta_{v,k} \sim \mathcal{N}(0,\sigma_v^2)$ y $\eta_{y,k} \sim \mathcal{N}(0,\sigma_y^2)$ incorreladas.
+$\vect{L}$ es la matriz de mapeo del ruido: la perturbación de velocidad también desplaza
+la posición horizontal durante el paso.
+
+\paragraph{Modelo de observación (radar).} No lineal:
+\[
+    \vect{z}_k = \vect{h}(\vect{x}_k) + \vect{\delta}_k,
+    \qquad
+    \begin{bmatrix} r_k \\ \gamma_k \end{bmatrix} =
+    \begin{bmatrix} \sqrt{x_k^2 + y_k^2} \\ \arctan\left(\dfrac{y_k}{x_k}\right) \end{bmatrix}
+    + \begin{bmatrix} \delta_{r,k} \\ \delta_{\gamma,k} \end{bmatrix},
+\]
+con $\delta_{r,k} \sim \mathcal{N}(0,\sigma_r^2)$ y $\delta_{\gamma,k} \sim \mathcal{N}(0,\sigma_\gamma^2)$ incorreladas.
+En el código se usa \texttt{atan2(y, x)}, ya que $x_0 = 0$.
+
+%--------------------------------------------------------------------------
+\section{Software a bordo: EKF (\texttt{mod\_OB})}
+
+\paragraph{Predicción.} $\vect{g}$ es lineal, por lo que su jacobiano es constante:
+\[
+    \vect{G}(\vect{\mu}_{k-1}) = \left.\frac{\partial \vect{g}(\vect{x}_{k-1})}{\partial \vect{x}_{k-1}}\right|_{\vect{x}_{k-1}=\vect{\mu}_{k-1}}
+    = \begin{bmatrix} 1 & \Delta t & 0 \\ 0 & 1 & 0 \\ 0 & 0 & 1 \end{bmatrix}.
+\]
+
+\paragraph{Covarianza del ruido de proceso.} Propagando
+$\vect{\Sigma}_\eta = \mathrm{diag}(0,\sigma_v^2,\sigma_y^2)$ a través de $\vect{\epsilon}_k = \vect{L}\vect{\eta}_k$:
+\[
+    \vect{R} = \vect{L}\,\vect{\Sigma}_\eta\,\vect{L}^T =
+    \begin{bmatrix}
+        \Delta t^2 \sigma_v^2 & \Delta t\, \sigma_v^2 & 0          \\
+        \Delta t\, \sigma_v^2 & \sigma_v^2            & 0          \\
+        0                     & 0                     & \sigma_y^2
+    \end{bmatrix}.
+\]
+$\vect{R}$ no es diagonal: $\eta_v$ perturba a la vez $x$ y $v$.
+
+\paragraph{Actualización.} Jacobiano de $\vect{h}$, evaluado en la media a priori $\bar{\vect{\mu}}_k$:
+\[
+    \vect{H}(\bar{\vect{\mu}}_k) = \left.\frac{\partial \vect{h}(\vect{x}_k)}{\partial \vect{x}_k}\right|_{\vect{x}_k=\bar{\vect{\mu}}_k}
+    = \begin{bmatrix}
+        \dfrac{x}{\sqrt{x^2+y^2}} & 0 & \dfrac{y}{\sqrt{x^2+y^2}} \\[10pt]
+        -\dfrac{y}{x^2+y^2}       & 0 & \dfrac{x}{x^2+y^2}
+    \end{bmatrix},
+    \qquad
+    \vect{Q} = \begin{bmatrix} \sigma_r^2 & 0 \\ 0 & \sigma_\gamma^2 \end{bmatrix}.
+\]
+La columna central es nula: el radar no mide la velocidad directamente.
+
+\paragraph{Iteración del EKF.}
+\begin{align*}
+    \bar{\vect{\mu}}_k    & = \vect{g}(\vect{\mu}_{k-1}),                           &
+    \bar{\vect{\Sigma}}_k & = \vect{G}\,\vect{\Sigma}_{k-1}\vect{G}^T + \vect{R},     \\
+    \vect{r}_k            & = \vect{z}_k - \vect{h}(\bar{\vect{\mu}}_k),            &
+    \vect{S}_k            & = \vect{H}\,\bar{\vect{\Sigma}}_k\vect{H}^T + \vect{Q},   \\
+    \vect{K}_k            & = \bar{\vect{\Sigma}}_k\vect{H}^T\vect{S}_k^{-1},       &
+    \vect{\mu}_k          & = \bar{\vect{\mu}}_k + \vect{K}_k\vect{r}_k, \qquad
+    \vect{\Sigma}_k = (\vect{I} - \vect{K}_k\vect{H})\,\bar{\vect{\Sigma}}_k .
+\end{align*}
+
+%--------------------------------------------------------------------------
+\section{Dimensiones de las matrices}
+
+$N$ = \texttt{num\_itr} (número de iteraciones; $N = 300$, es decir $30\,\mathrm{s}$, en \texttt{main.m}).
+Los históricos tienen $N+1$ columnas: la primera corresponde a $k = 0$.
+
+\begin{center}
+    \begin{tabular}{llll}
+        \toprule
+        Módulo           & Variable                         & Dimensión                 & Descripción                           \\
+        \midrule
+        EKF              & $\vect{G}$                       & $3 \times 3$              & jacobiano de $\vect{g}$               \\
+                         & $\vect{H}$                       & $2 \times 3$              & jacobiano de $\vect{h}$               \\
+                         & $\vect{R}$                       & $3 \times 3$              & covarianza del ruido de proceso       \\
+                         & $\vect{Q}$                       & $2 \times 2$              & covarianza del ruido de medida        \\
+                         & $\vect{L}$, $\vect{\Sigma}_\eta$ & $3 \times 3$              & mapeo y covarianza de la perturbación \\
+        \midrule
+        Mundo real       & \texttt{x\_real\_arr}            & $3 \times (N+1)$          & estado real                           \\
+                         & \texttt{z\_arr}                  & $2 \times (N+1)$          & medidas del radar                     \\
+        \midrule
+        Software a bordo & \texttt{mu\_arr}                 & $3 \times (N+1)$          & media a posteriori                    \\
+                         & \texttt{cov\_arr}                & $3 \times 3 \times (N+1)$ & covarianza a posteriori               \\
+                         & \texttt{inn\_arr}                & $2 \times (N+1)$          & innovación                            \\
+                         & \texttt{s\_arr}                  & $2 \times 2 \times (N+1)$ & covarianza de la innovación           \\
+                         & \texttt{k\_arr}                  & $3 \times 2 \times (N+1)$ & ganancia de Kalman                    \\
+        \bottomrule
+    \end{tabular}
+\end{center}
+
+%--------------------------------------------------------------------------
+\appendix
+% First page carries the section heading; the rest are full pages
+\includepdf[pages=1, scale=0.8, pagecommand={\section{Desarrollo a mano}\label{app:notas}}]{../notes/ExtendedKalmanFilter.pdf}
+\includepdf[pages=2-, width=\textwidth, pagecommand={\thispagestyle{empty}}]{../notes/ExtendedKalmanFilter.pdf}
+
+\end{document}

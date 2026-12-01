@@ -4,3 +4,11 @@
 # Course material from the professor: keep local, don't publish
 *_GIRS_*.pdf
 *.zip
+
+# LaTeX build files
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.out
+*.synctex.gz
